@@ -1,16 +1,5 @@
-#include <stdio.h>
+#include "mine.h"
 #include <stdlib.h>
-
-typedef int BOOL;
-#define FALSE 0
-#define TRUE  1
-
-typedef struct _CELL {
-  int AdjacentBombs;
-  BOOL IsBomb;
-  BOOL IsUncovered;
-  BOOL IsMarked;
-} CELL, *PCELL;
 
 static void CellInit (PCELL cell) {
   cell->AdjacentBombs = 0;
@@ -19,25 +8,12 @@ static void CellInit (PCELL cell) {
   cell->IsMarked = FALSE;
 }
 
-static void CellPrint (const CELL *cell) {
-  printf ("IsBomb: %d\n", cell->IsBomb);
-  printf ("IsUncovered: %d\n", cell->IsUncovered);
-  printf ("IsMarked: %d\n", cell->IsMarked);
-  printf ("AdjacentBombs: %d\n", cell->AdjacentBombs);
-}
-
-typedef struct _FIELD {
-  int Width;
-  int Height;
-  PCELL Cells;
-} FIELD, *PFIELD;
-
-static PCELL FieldGetXY (PFIELD field, int x, int y) {
+PCELL FieldGetXY (PFIELD field, int x, int y) {
   if (x < 0 || y < 0 || x >= field->Width || y >= field->Height) return NULL;
   else return &field->Cells[y * field->Width + x];
 }
 
-static BOOL FieldCreate (PFIELD field, int width, int height) {
+BOOL FieldCreate (PFIELD field, int width, int height) {
   PCELL cells;
   int i, cnt;
   if (width < 1 || width > 30 || height < 1 || height > 16) return FALSE;
@@ -51,13 +27,13 @@ static BOOL FieldCreate (PFIELD field, int width, int height) {
   return TRUE;
 }
 
-static void FieldDestroy (PFIELD field) {
+void FieldDestroy (PFIELD field) {
   if (field->Cells) free (field->Cells);
   field->Cells = NULL;
   field->Width = field->Height = 0;
 }
 
-static void FieldCountAdjacentBombs (PFIELD field) {
+void FieldCountAdjacentBombs (PFIELD field) {
   int x = 0, y = 0, dx = 0, dy = 0;
   PCELL cur, adjacent;
   for (x = 0; x < field->Width; x++)
@@ -66,7 +42,7 @@ static void FieldCountAdjacentBombs (PFIELD field) {
       cur->AdjacentBombs = 0;
       if (cur->IsBomb) continue;
       for (dx = -1; dx <= 1; dx++)
-        for (dy = -1; dy <=1; dy++) {
+        for (dy = -1; dy <= 1; dy++) {
           if (dx == 0 && dy == 0) continue;
           adjacent = FieldGetXY (field, x + dx, y + dy);
           if (adjacent != NULL && adjacent->IsBomb) cur->AdjacentBombs++;
@@ -74,39 +50,68 @@ static void FieldCountAdjacentBombs (PFIELD field) {
     }
 }
 
-int main (void) {
-  CELL cell;
-  FIELD field;
-
-  CellInit (&cell);
-  CellPrint (&cell);
-  cell.IsBomb = TRUE;
-  CellPrint (&cell);
-
-  if (!FieldCreate (&field, 3, 2))
-    return 1;
-
-  FieldGetXY (&field, 0,0)->IsBomb = TRUE;
-  FieldCountAdjacentBombs (&field);
-
-  if (FieldGetXY (&field, 0, 0) != &field.Cells[0] ||
-      FieldGetXY (&field, 2, 1) != &field.Cells[5] ||
-      FieldGetXY (&field, 3, 1) != NULL ||
-      FieldGetXY (&field, -1, 0) != NULL ||
-      FieldGetXY (&field, 0, 2) != NULL) {
-    FieldDestroy (&field);
-    return 1;
+BOOL FieldPlaceBombs (PFIELD field, int count) {
+  int max = 0, pos = 0, i;
+  max = field->Width * field->Height;
+  if (count < 0 || count > max) return FALSE;
+  for (i = 0; i < count; i++) {
+    do {
+    pos = rand () % max;
+    } while (field->Cells[pos].IsBomb);
+    field->Cells[pos].IsBomb = TRUE;
   }
+  return TRUE;
+}
 
-  if (FieldGetXY (&field, 1, 0)->AdjacentBombs != 1 ||
-      FieldGetXY (&field, 0, 1)->AdjacentBombs != 1 ||
-      FieldGetXY (&field, 1, 1)->AdjacentBombs != 1 ||
-      FieldGetXY (&field, 2, 0)->AdjacentBombs != 0 ||
-      FieldGetXY (&field, 2, 1)->AdjacentBombs != 0) {
-    FieldDestroy (&field);
-    return 1;
+BOOL FieldUncover (PFIELD field, int x, int y) {
+  PCELL cell;
+  int dx, dy;
+  cell = FieldGetXY (field, x, y);
+  if (cell == NULL) return FALSE;
+  if (cell->IsMarked || cell->IsUncovered) return FALSE;
+  cell->IsUncovered = TRUE;
+  if (cell->IsBomb) return TRUE;
+  if (cell->AdjacentBombs == 0)
+    for (dx = -1; dx <= 1; dx++)
+      for (dy = -1; dy <= 1; dy++)
+        if (dx != 0 || dy != 0) FieldUncover (field, x + dx, y + dy);
+  return FALSE;
+}
+
+BOOL FieldToggleMark (PFIELD field, int x, int y) {
+  PCELL cell;
+  cell = FieldGetXY (field, x, y);
+  if (cell == NULL) return FALSE;
+  if (cell->IsUncovered) return FALSE;
+  cell->IsMarked = !cell->IsMarked;
+  return TRUE;
+}
+
+BOOL FieldIsWon (PCFIELD field) {
+  int i;
+  PCCELL cell;
+  for (i = 0; i <= field->Width * field->Height -1; i++) {
+    cell = &field->Cells[i];
+    if (!cell->IsBomb && !cell->IsUncovered) return FALSE;
   }
+  return TRUE;
+}
 
-  FieldDestroy (&field);
-  return 0;
+BOOL FieldReset (PFIELD field) {
+  int i;
+  PCELL cell;
+  for (i = 0; i <= field->Width * field->Height -1; i++) {
+    cell = &field->Cells[i];
+    CellInit (cell);
+  }
+  return TRUE;
+}
+
+void FieldUncoverAll (PFIELD field) {
+  int i;
+  PCELL cell;
+  for (i = 0; i <= field->Width * field->Height -1; i++) {
+    cell = &field->Cells[i];
+    cell->IsUncovered = TRUE;
+  }
 }
