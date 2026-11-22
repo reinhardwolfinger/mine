@@ -1,9 +1,13 @@
 #ifndef MINE_H
 #define MINE_H
 
-typedef int BOOL;
-#define FALSE 0
-#define TRUE  1
+#ifdef _WIN32
+  #include <windef.h>
+#else
+  typedef int BOOL;
+  #define FALSE 0
+  #define TRUE  1
+#endif
 
 typedef struct _CELL {
   int AdjacentBombs;

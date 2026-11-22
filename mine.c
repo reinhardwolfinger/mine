@@ -56,7 +56,7 @@ BOOL FieldPlaceBombs (PFIELD field, int count) {
   if (count < 0 || count > max) return FALSE;
   for (i = 0; i < count; i++) {
     do {
-    pos = rand () % max;
+      pos = rand () % max;
     } while (field->Cells[pos].IsBomb);
     field->Cells[pos].IsBomb = TRUE;
   }
