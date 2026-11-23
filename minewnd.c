@@ -9,33 +9,62 @@
 #include <windowsx.h>
 #include <time.h>
 #include "mine.h"
+#include "resource.h"
 
-#define CELL_SIZE 24
+#define TILE_COVERED 0
+#define TILE_MARKED  1
+#define TILE_BOMB    5
+#define TILE_EMPTY  15
+
+#define TILE_SCALE 2
 
 static FIELD field;
+static HBITMAP bm;
+static int bmWidth, bmHeight;
 
 static BOOL OnCreate (HWND hwnd, LPCREATESTRUCT create) {
-  if (!FieldCreate (&field, 9, 9)) return FALSE;
-  if (!FieldPlaceBombs (&field, 10)) { FieldDestroy (&field); return FALSE; }
+  BITMAP info;
+  bm = LoadBitmap (create->hInstance, MAKEINTRESOURCE (BMP_FIELDS));
+  if (bm == NULL) return FALSE;
+  if (GetObject (bm, sizeof (info), &info) == 0) {
+    DeleteObject (bm); return FALSE;
+  }
+  bmWidth = info.bmWidth;
+  bmHeight = info.bmHeight / 16;
+  if (!FieldCreate (&field, 9, 9)) { DeleteObject (bm); return FALSE;}
+  if (!FieldPlaceBombs (&field, 10)) {
+    DeleteObject (bm); FieldDestroy (&field); return FALSE;
+  }
   FieldCountAdjacentBombs (&field);
   return TRUE;
 }
 
 static void OnDestroy (HWND hwnd) {
   FieldDestroy (&field);
+  DeleteObject (bm);
   PostQuitMessage (0);
 }
 
 static void PaintContent (HWND hwnd, const PAINTSTRUCT *ps) {
-  int x, y; RECT rc;
+  int x, y; PCELL cell;
+  HDC mem; HBITMAP old; int tile;
+  mem = CreateCompatibleDC (ps->hdc);
+  if (mem == NULL) return;
+  old = (HBITMAP) SelectObject (mem, bm);
+  SetStretchBltMode (ps->hdc, COLORONCOLOR);
   for (x = 0; x < field.Width; x++)
     for (y = 0; y < field.Height; y++) {
-      rc.left = x * CELL_SIZE;
-      rc.top = y * CELL_SIZE;
-      rc.right = rc.left + CELL_SIZE;
-      rc.bottom = rc.top + CELL_SIZE;
-      DrawFrameControl (ps->hdc, &rc, DFC_BUTTON, DFCS_BUTTONPUSH);
+      cell = FieldGetXY (&field, x, y);
+      if (cell->IsUncovered)
+        tile = cell->IsBomb ? TILE_BOMB : TILE_EMPTY - cell->AdjacentBombs;
+      else
+        tile = cell->IsMarked ? TILE_MARKED : TILE_COVERED;
+      StretchBlt (ps->hdc, x * bmWidth * TILE_SCALE, y * bmHeight * TILE_SCALE, 
+        bmWidth * TILE_SCALE, bmHeight * TILE_SCALE,
+        mem, 0, tile * bmHeight, bmWidth, bmHeight, SRCCOPY);
     }
+  SelectObject (mem, old);
+  DeleteDC (mem);
 }
 
 static void OnPaint (HWND hwnd) {
@@ -47,9 +76,17 @@ static void OnPaint (HWND hwnd) {
 
 static void OnLButtonUp (HWND hwnd, int x, int y, UINT flags) {
   if (x < 0 || y < 0) return;
-  if (FieldUncover (&field, x / CELL_SIZE, y / CELL_SIZE))
+  if (FieldUncover (&field, x / (bmWidth * TILE_SCALE),
+      y / (bmHeight * TILE_SCALE)))
     FieldUncoverAll (&field);
   InvalidateRect (hwnd, NULL, FALSE);
+}
+
+static void OnRButtonUp (HWND hwnd, int x, int y, UINT flags) {
+  if (x < 0 || y < 0) return;
+  if (FieldToggleMark (&field,
+      x / (bmWidth * TILE_SCALE), y / (bmHeight * TILE_SCALE)))
+    InvalidateRect (hwnd, NULL, FALSE);
 }
 
 static LRESULT CALLBACK WndProc (
@@ -59,6 +96,7 @@ static LRESULT CALLBACK WndProc (
     HANDLE_MSG (hwnd, WM_DESTROY, OnDestroy);
     HANDLE_MSG (hwnd, WM_PAINT, OnPaint);
     HANDLE_MSG (hwnd, WM_LBUTTONUP, OnLButtonUp);
+    HANDLE_MSG (hwnd, WM_RBUTTONUP, OnRButtonUp);
   }
   return DefWindowProc (hwnd, message, wParam, lParam);
 }

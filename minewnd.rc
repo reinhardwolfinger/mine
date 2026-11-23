@@ -1,0 +1,3 @@
+#include "resource.h"
+
+BMP_FIELDS BITMAP "BMP_FIEL.BMP"
