@@ -11,14 +11,24 @@
 #include "mine.h"
 #include "resource.h"
 
-#define TILE_COVERED 0
-#define TILE_MARKED  1
-#define TILE_BOMB    5
-#define TILE_EMPTY  15
+#define TILE_COVERED   0
+#define TILE_MARKED    1
+#define TILE_EXPLODED  3
+#define TILE_BADMARK   4
+#define TILE_BOMB      5
+#define TILE_EMPTY    15
 
 #define TILE_SCALE 2
 
+typedef enum _GAME_STATE {
+  GamePlaying,
+  GameWon,
+  GameLost
+} GAME_STATE;
+
 static FIELD field;
+static GAME_STATE state = GamePlaying;
+static PCCELL exploded;
 static HBITMAP bm;
 static int bmWidth, bmHeight;
 
@@ -36,6 +46,7 @@ static BOOL OnCreate (HWND hwnd, LPCREATESTRUCT create) {
     DeleteObject (bm); FieldDestroy (&field); return FALSE;
   }
   FieldCountAdjacentBombs (&field);
+  state = GamePlaying;
   return TRUE;
 }
 
@@ -59,6 +70,12 @@ static void PaintContent (HWND hwnd, const PAINTSTRUCT *ps) {
         tile = cell->IsBomb ? TILE_BOMB : TILE_EMPTY - cell->AdjacentBombs;
       else
         tile = cell->IsMarked ? TILE_MARKED : TILE_COVERED;
+      if (state == GameLost) {
+        if (cell == exploded)
+          tile = TILE_EXPLODED;
+        else if (cell->IsMarked)
+          tile = cell->IsBomb ? TILE_MARKED : TILE_BADMARK;
+      }
       StretchBlt (ps->hdc, x * bmWidth * TILE_SCALE, y * bmHeight * TILE_SCALE, 
         bmWidth * TILE_SCALE, bmHeight * TILE_SCALE,
         mem, 0, tile * bmHeight, bmWidth, bmHeight, SRCCOPY);
@@ -74,19 +91,44 @@ static void OnPaint (HWND hwnd) {
   EndPaint (hwnd, &ps);
 }
 
-static void OnLButtonUp (HWND hwnd, int x, int y, UINT flags) {
-  if (x < 0 || y < 0) return;
-  if (FieldUncover (&field, x / (bmWidth * TILE_SCALE),
-      y / (bmHeight * TILE_SCALE)))
-    FieldUncoverAll (&field);
+static void FinishMove (HWND hwnd) {
+  if (state == GamePlaying && FieldIsWon (&field)) state = GameWon;
   InvalidateRect (hwnd, NULL, FALSE);
+  if (state == GameWon) {
+    UpdateWindow (hwnd);
+    MessageBox (hwnd, L"Gewonnen!", L"Minesweeper",
+                MB_OK | MB_ICONINFORMATION);
+  }
+}
+
+static void OnLButtonUp (HWND hwnd, int x, int y, UINT flags) {
+  if (x < 0 || y < 0 || state != GamePlaying) return;
+  x /= bmWidth * TILE_SCALE;
+  y /= bmHeight * TILE_SCALE;
+  if (FieldUncover (&field, x, y)) {
+    exploded = FieldGetXY (&field, x, y);
+    state = GameLost;
+    FieldUncoverAll (&field);
+  }
+  FinishMove (hwnd);
 }
 
 static void OnRButtonUp (HWND hwnd, int x, int y, UINT flags) {
-  if (x < 0 || y < 0) return;
-  if (FieldToggleMark (&field,
-      x / (bmWidth * TILE_SCALE), y / (bmHeight * TILE_SCALE)))
-    InvalidateRect (hwnd, NULL, FALSE);
+  if (x < 0 || y < 0 || state != GamePlaying) return;
+  x /= bmWidth * TILE_SCALE;
+  y /= bmHeight * TILE_SCALE;
+  if (!FieldToggleMark (&field, x, y)) return;
+  FinishMove (hwnd);
+}
+
+static void OnKeyDown (HWND hwnd, UINT key, BOOL down, int repeat, UINT flags) {
+  if (key != VK_F2) return;
+  FieldReset (&field);
+  FieldPlaceBombs (&field, 10);
+  FieldCountAdjacentBombs (&field);
+  exploded = NULL;
+  state = GamePlaying;
+  InvalidateRect (hwnd, NULL, FALSE);
 }
 
 static LRESULT CALLBACK WndProc (
@@ -97,6 +139,7 @@ static LRESULT CALLBACK WndProc (
     HANDLE_MSG (hwnd, WM_PAINT, OnPaint);
     HANDLE_MSG (hwnd, WM_LBUTTONUP, OnLButtonUp);
     HANDLE_MSG (hwnd, WM_RBUTTONUP, OnRButtonUp);
+    HANDLE_MSG (hwnd, WM_KEYDOWN, OnKeyDown);
   }
   return DefWindowProc (hwnd, message, wParam, lParam);
 }
@@ -108,6 +151,7 @@ int WINAPI wWinMain (
   HWND hwnd;
   MSG message;
   int result;
+  RECT rc;
 
   wndclass.lpfnWndProc = WndProc;
   wndclass.hInstance = instance;
@@ -125,6 +169,12 @@ int WINAPI wWinMain (
       NULL, NULL, instance, NULL);
   if (hwnd == NULL) return 1;
 
+  SetRect (&rc, 0, 0, 
+    field.Width * bmWidth * TILE_SCALE,
+    field.Height * bmHeight * TILE_SCALE);
+  if (AdjustWindowRectEx (&rc, WS_OVERLAPPEDWINDOW, FALSE, 0))
+    SetWindowPos (hwnd, NULL, 0, 0, rc.right - rc.left, rc.bottom - rc.top,
+      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
   ShowWindow (hwnd, show);
   UpdateWindow (hwnd);
 

@@ -72,6 +72,17 @@ int main (void) {
     field.Cells[0].IsBomb = TRUE;
     FieldCountAdjacentBombs (&field);
     passed = !FieldIsWon (&field) &&
+             FieldToggleMark (&field, 0, 0) &&
+             FieldIsWon (&field) &&
+             FieldToggleMark (&field, 1, 0) &&
+             !FieldIsWon (&field) &&
+             FieldToggleMark (&field, 1, 0) &&
+             FieldIsWon (&field) &&
+             FieldToggleMark (&field, 0, 0) &&
+             !FieldIsWon (&field);
+  }
+  if (passed) {
+    passed = !FieldIsWon (&field) &&
              FieldToggleMark (&field, 1, 0) &&
              !FieldUncover (&field, 2, 1);
   }

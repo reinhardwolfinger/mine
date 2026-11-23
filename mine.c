@@ -89,12 +89,14 @@ BOOL FieldToggleMark (PFIELD field, int x, int y) {
 
 BOOL FieldIsWon (PCFIELD field) {
   int i;
+  BOOL uncovered = TRUE, marked = TRUE;
   PCCELL cell;
   for (i = 0; i <= field->Width * field->Height -1; i++) {
     cell = &field->Cells[i];
-    if (!cell->IsBomb && !cell->IsUncovered) return FALSE;
+    if (!cell->IsBomb && !cell->IsUncovered) uncovered = FALSE;
+    if (!!cell->IsMarked != !!cell->IsBomb) marked = FALSE;
   }
-  return TRUE;
+  return uncovered || marked;
 }
 
 BOOL FieldReset (PFIELD field) {
