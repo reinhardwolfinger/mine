@@ -34,5 +34,6 @@ BOOL FieldToggleMark (PFIELD field, int x, int y);
 BOOL FieldIsWon (PCFIELD field);
 BOOL FieldReset (PFIELD field);
 void FieldUncoverAll (PFIELD field);
+int FieldRemainingBombs (PCFIELD field, int bombs);
 
 #endif

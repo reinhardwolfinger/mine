@@ -117,3 +117,14 @@ void FieldUncoverAll (PFIELD field) {
     cell->IsUncovered = TRUE;
   }
 }
+
+int FieldRemainingBombs (PCFIELD field, int bombs) {
+  int i; PCCELL cell;
+  for (i = 0; i <= field->Width * field->Height -1; i++) {
+    cell = &field->Cells[i];
+    if (cell->IsMarked) bombs--;
+  }
+  return bombs;
+}
+
+

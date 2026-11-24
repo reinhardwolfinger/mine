@@ -35,7 +35,8 @@ typedef struct _LEVEL {
 static FIELD field;
 static GAME_STATE state = GamePlaying;
 static PCCELL exploded;
-static HBITMAP bm;
+static HBITMAP bm, numbers;
+static int numwidth, numheight, fieldtop;
 static int bmWidth, bmHeight;
 
 static const LEVEL levels[] = {
@@ -69,7 +70,7 @@ static void ResizeWindow (HWND hwnd) {
   RECT rc;
   SetRect (&rc, 0, 0, 
     field.Width * bmWidth * TILE_SCALE,
-    field.Height * bmHeight * TILE_SCALE);
+    fieldtop + field.Height * bmHeight * TILE_SCALE);
   if (AdjustWindowRectEx (&rc, WS_OVERLAPPEDWINDOW, TRUE, 0))
     SetWindowPos (hwnd, NULL, 0, 0, rc.right - rc.left, rc.bottom - rc.top,
       SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -96,7 +97,16 @@ static BOOL OnCreate (HWND hwnd, LPCREATESTRUCT create) {
   }
   bmWidth = info.bmWidth;
   bmHeight = info.bmHeight / 16;
+  numbers = LoadBitmap (create->hInstance, MAKEINTRESOURCE (BMP_NUMBERS));
+  if (numbers == NULL) { DeleteObject (bm); return FALSE; }
+  if (GetObject (numbers, sizeof (info), &info) == 0) {
+    DeleteObject (numbers); DeleteObject (bm); return FALSE;
+  }
+  numwidth = info.bmWidth;
+  numheight = info.bmHeight / 12;
+  fieldtop = (numheight + 6) * TILE_SCALE;
   if (!NewGame (hwnd)) {
+    DeleteObject (numbers);
     FieldDestroy (&field);
     DeleteObject (bm);
     return FALSE;
@@ -107,16 +117,37 @@ static BOOL OnCreate (HWND hwnd, LPCREATESTRUCT create) {
 static void OnDestroy (HWND hwnd) {
   FieldDestroy (&field);
   DeleteObject (bm);
+  DeleteObject (numbers);
   PostQuitMessage (0);
+}
+
+static void PaintCounter (HDC hdc, HDC mem) {
+  int remaining, digits[4], i;
+  remaining = FieldRemainingBombs (&field, levels[level].Bombs);
+  digits[0] = remaining < 0 ? 0 : 1;
+  if (remaining < 0) remaining = -remaining;
+  for (i = 3; i > 0; i--) {
+    digits[i] = 11 - remaining % 10;
+    remaining /= 10;
+  }
+  SelectObject (mem, numbers);
+  for (i = 0; i < 4; i++)
+    StretchBlt (hdc, (3 + i * numwidth) * TILE_SCALE, 3 * TILE_SCALE,
+        numwidth * TILE_SCALE, numheight * TILE_SCALE,
+        mem, 0, digits[i] * numheight, numwidth, numheight, SRCCOPY);
 }
 
 static void PaintContent (HWND hwnd, const PAINTSTRUCT *ps) {
   int x, y; PCELL cell;
-  HDC mem; HBITMAP old; int tile;
+  HDC mem; HBITMAP old; int tile; RECT header;
   mem = CreateCompatibleDC (ps->hdc);
   if (mem == NULL) return;
   old = (HBITMAP) SelectObject (mem, bm);
   SetStretchBltMode (ps->hdc, COLORONCOLOR);
+  SetRect (&header, 0, 0, field.Width * bmWidth * TILE_SCALE, fieldtop);
+  FillRect (ps->hdc, &header, GetSysColorBrush (COLOR_BTNFACE));
+  PaintCounter (ps->hdc, mem);
+  SelectObject (mem, bm);
   for (x = 0; x < field.Width; x++)
     for (y = 0; y < field.Height; y++) {
       cell = FieldGetXY (&field, x, y);
@@ -130,7 +161,7 @@ static void PaintContent (HWND hwnd, const PAINTSTRUCT *ps) {
         else if (cell->IsMarked)
           tile = cell->IsBomb ? TILE_MARKED : TILE_BADMARK;
       }
-      StretchBlt (ps->hdc, x * bmWidth * TILE_SCALE, y * bmHeight * TILE_SCALE, 
+      StretchBlt (ps->hdc, x * bmWidth * TILE_SCALE, fieldtop + y * bmHeight * TILE_SCALE, 
         bmWidth * TILE_SCALE, bmHeight * TILE_SCALE,
         mem, 0, tile * bmHeight, bmWidth, bmHeight, SRCCOPY);
     }
@@ -146,7 +177,10 @@ static void OnPaint (HWND hwnd) {
 }
 
 static void FinishMove (HWND hwnd) {
-  if (state == GamePlaying && FieldIsWon (&field)) state = GameWon;
+  if (state == GamePlaying && FieldIsWon (&field)) {
+    state = GameWon;
+    FieldUncoverAll (&field);
+  }
   InvalidateRect (hwnd, NULL, FALSE);
   if (state == GameWon) {
     UpdateWindow (hwnd);
@@ -156,7 +190,8 @@ static void FinishMove (HWND hwnd) {
 }
 
 static void OnLButtonUp (HWND hwnd, int x, int y, UINT flags) {
-  if (x < 0 || y < 0 || state != GamePlaying) return;
+  if (x < 0 || y < fieldtop || state != GamePlaying) return;
+  y -= fieldtop;
   x /= bmWidth * TILE_SCALE;
   y /= bmHeight * TILE_SCALE;
   if (FieldUncover (&field, x, y)) {
@@ -168,7 +203,8 @@ static void OnLButtonUp (HWND hwnd, int x, int y, UINT flags) {
 }
 
 static void OnRButtonUp (HWND hwnd, int x, int y, UINT flags) {
-  if (x < 0 || y < 0 || state != GamePlaying) return;
+  if (x < 0 || y < fieldtop || state != GamePlaying) return;
+  y -= fieldtop;
   x /= bmWidth * TILE_SCALE;
   y /= bmHeight * TILE_SCALE;
   if (!FieldToggleMark (&field, x, y)) return;
