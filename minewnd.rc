@@ -1,3 +1,25 @@
+#pragma code_page(65001)
+#include <windows.h>
 #include "resource.h"
 
 BMP_FIELDS BITMAP "BMP_FIEL.BMP"
+IDI_MINESWEEPER ICON "ICO100.ICO"
+
+IDM_MINE MENU
+BEGIN
+    POPUP "&Spiel"
+    BEGIN
+        MENUITEM "&Neu\tF2", IDM_GAMENEW
+        MENUITEM SEPARATOR
+        MENUITEM "&Anfänger", IDM_GAME_BEGINNER, CHECKED
+        MENUITEM "&Fortgeschrittene", IDM_GAME_ADVANCED
+        MENUITEM "&Profis", IDM_GAME_PROFESSIONAL
+        MENUITEM SEPARATOR
+        MENUITEM "&Beenden", IDM_QUIT
+    END
+END
+
+IDR_ACC1 ACCELERATORS
+BEGIN
+    VK_F2, IDM_GAMENEW, VIRTKEY
+END

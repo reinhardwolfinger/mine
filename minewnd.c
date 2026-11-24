@@ -26,11 +26,66 @@ typedef enum _GAME_STATE {
   GameLost
 } GAME_STATE;
 
+typedef struct _LEVEL {
+  int Width;
+  int Height;
+  int Bombs;
+} LEVEL;
+
 static FIELD field;
 static GAME_STATE state = GamePlaying;
 static PCCELL exploded;
 static HBITMAP bm;
 static int bmWidth, bmHeight;
+
+static const LEVEL levels[] = {
+  {9, 9, 10},
+  {16, 16, 40},
+  {30, 16, 99}
+};
+
+static int level;
+
+static BOOL NewGame (HWND hwnd) {
+  FIELD replacement;
+  if (field.Cells == NULL ||
+      field.Width != levels[level].Width ||
+      field.Height != levels[level].Height) {
+    if (!FieldCreate (&replacement,
+        levels[level].Width, levels[level].Height)) return FALSE;
+    FieldDestroy (&field);
+    field = replacement;
+  } else FieldReset (&field);
+
+  if (!FieldPlaceBombs (&field, levels[level].Bombs)) return FALSE;
+  FieldCountAdjacentBombs (&field);
+  exploded = NULL;
+  state = GamePlaying;
+  InvalidateRect (hwnd, NULL, FALSE);
+  return TRUE;
+}
+
+static void ResizeWindow (HWND hwnd) {
+  RECT rc;
+  SetRect (&rc, 0, 0, 
+    field.Width * bmWidth * TILE_SCALE,
+    field.Height * bmHeight * TILE_SCALE);
+  if (AdjustWindowRectEx (&rc, WS_OVERLAPPEDWINDOW, TRUE, 0))
+    SetWindowPos (hwnd, NULL, 0, 0, rc.right - rc.left, rc.bottom - rc.top,
+      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+static void ChangeLevel (HWND hwnd, int next) {
+  int oldlevel = level;
+  level = next;
+  if (!NewGame (hwnd)) level = oldlevel;
+  else {
+    CheckMenuRadioItem (GetMenu (hwnd),
+        IDM_GAME_BEGINNER, IDM_GAME_PROFESSIONAL,
+        IDM_GAME_BEGINNER + level, MF_BYCOMMAND);
+    ResizeWindow (hwnd);
+  }
+}
 
 static BOOL OnCreate (HWND hwnd, LPCREATESTRUCT create) {
   BITMAP info;
@@ -41,12 +96,11 @@ static BOOL OnCreate (HWND hwnd, LPCREATESTRUCT create) {
   }
   bmWidth = info.bmWidth;
   bmHeight = info.bmHeight / 16;
-  if (!FieldCreate (&field, 9, 9)) { DeleteObject (bm); return FALSE;}
-  if (!FieldPlaceBombs (&field, 10)) {
-    DeleteObject (bm); FieldDestroy (&field); return FALSE;
+  if (!NewGame (hwnd)) {
+    FieldDestroy (&field);
+    DeleteObject (bm);
+    return FALSE;
   }
-  FieldCountAdjacentBombs (&field);
-  state = GamePlaying;
   return TRUE;
 }
 
@@ -121,14 +175,20 @@ static void OnRButtonUp (HWND hwnd, int x, int y, UINT flags) {
   FinishMove (hwnd);
 }
 
-static void OnKeyDown (HWND hwnd, UINT key, BOOL down, int repeat, UINT flags) {
-  if (key != VK_F2) return;
-  FieldReset (&field);
-  FieldPlaceBombs (&field, 10);
-  FieldCountAdjacentBombs (&field);
-  exploded = NULL;
-  state = GamePlaying;
-  InvalidateRect (hwnd, NULL, FALSE);
+static void OnCommand (HWND hwnd, int id, HWND control, UINT notify) {
+  switch (id) {
+    case IDM_GAMENEW:
+      NewGame (hwnd);
+      break;
+    case IDM_GAME_BEGINNER:
+    case IDM_GAME_ADVANCED:
+    case IDM_GAME_PROFESSIONAL:
+      ChangeLevel (hwnd, id - IDM_GAME_BEGINNER);
+      break;
+    case IDM_QUIT:
+      DestroyWindow (hwnd);
+      break;
+  }
 }
 
 static LRESULT CALLBACK WndProc (
@@ -139,7 +199,7 @@ static LRESULT CALLBACK WndProc (
     HANDLE_MSG (hwnd, WM_PAINT, OnPaint);
     HANDLE_MSG (hwnd, WM_LBUTTONUP, OnLButtonUp);
     HANDLE_MSG (hwnd, WM_RBUTTONUP, OnRButtonUp);
-    HANDLE_MSG (hwnd, WM_KEYDOWN, OnKeyDown);
+    HANDLE_MSG (hwnd, WM_COMMAND, OnCommand);
   }
   return DefWindowProc (hwnd, message, wParam, lParam);
 }
@@ -147,20 +207,21 @@ static LRESULT CALLBACK WndProc (
 int WINAPI wWinMain (
     HINSTANCE instance, HINSTANCE previous, PWSTR command, int show) {
   const WCHAR classname[] = L"MineWindow";
-  WNDCLASS wndclass = {0};
-  HWND hwnd;
-  MSG message;
+  WNDCLASS wndclass = {0}; HWND hwnd; HACCEL accel; MSG message;
   int result;
-  RECT rc;
 
   wndclass.lpfnWndProc = WndProc;
   wndclass.hInstance = instance;
   wndclass.hCursor = LoadCursor (NULL, IDC_ARROW);
   wndclass.hbrBackground = (HBRUSH) (COLOR_WINDOW + 1);
   wndclass.lpszClassName = classname;
+  wndclass.lpszMenuName = MAKEINTRESOURCE (IDM_MINE);
+  wndclass.hIcon = LoadIcon (instance, MAKEINTRESOURCE (IDI_MINESWEEPER));
 
   if (!RegisterClass (&wndclass)) return 1;
-
+  accel = LoadAccelerators (instance, MAKEINTRESOURCE (IDR_ACC1));
+  if (accel == NULL) return 1;
+  
   srand ((unsigned) time(NULL));
 
   hwnd = CreateWindowEx (
@@ -169,19 +230,15 @@ int WINAPI wWinMain (
       NULL, NULL, instance, NULL);
   if (hwnd == NULL) return 1;
 
-  SetRect (&rc, 0, 0, 
-    field.Width * bmWidth * TILE_SCALE,
-    field.Height * bmHeight * TILE_SCALE);
-  if (AdjustWindowRectEx (&rc, WS_OVERLAPPEDWINDOW, FALSE, 0))
-    SetWindowPos (hwnd, NULL, 0, 0, rc.right - rc.left, rc.bottom - rc.top,
-      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+  ResizeWindow (hwnd);
   ShowWindow (hwnd, show);
   UpdateWindow (hwnd);
 
-  while ((result = GetMessage (&message, NULL, 0, 0)) > 0) {
-    TranslateMessage (&message);
-    DispatchMessage (&message);
-  }
+  while ((result = GetMessage (&message, NULL, 0, 0)) > 0)
+    if (!TranslateAccelerator (hwnd, accel, &message)) {
+      TranslateMessage (&message);
+      DispatchMessage (&message);
+    }
 
   if (result == -1) { DestroyWindow (hwnd); return 1; }
   return (int) message.wParam;
