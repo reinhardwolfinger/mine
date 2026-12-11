@@ -19,8 +19,10 @@
 #define TILE_EMPTY    15
 
 #define TILE_SCALE 2
+#define TIMER_CLOCK 1
 
 typedef enum _GAME_STATE {
+  GameReady,
   GamePlaying,
   GameWon,
   GameLost
@@ -33,7 +35,8 @@ typedef struct _LEVEL {
 } LEVEL;
 
 static FIELD field;
-static GAME_STATE state = GamePlaying;
+static GAME_STATE state = GameReady;
+static ULONGLONG startTime, endTime;
 static PCCELL exploded;
 static HBITMAP bm, numbers;
 static int numwidth, numheight, fieldtop;
@@ -46,6 +49,11 @@ static const LEVEL levels[] = {
 };
 
 static int level;
+
+static void EndGame (HWND hwnd) {
+  KillTimer (hwnd, TIMER_CLOCK);
+  endTime = GetTickCount64 ();
+}
 
 static BOOL NewGame (HWND hwnd) {
   FIELD replacement;
@@ -61,9 +69,17 @@ static BOOL NewGame (HWND hwnd) {
   if (!FieldPlaceBombs (&field, levels[level].Bombs)) return FALSE;
   FieldCountAdjacentBombs (&field);
   exploded = NULL;
-  state = GamePlaying;
+  state = GameReady;
+  EndGame (hwnd);
   InvalidateRect (hwnd, NULL, FALSE);
   return TRUE;
+}
+
+static void StartGame (HWND hwnd) {
+  if (state != GameReady) return;
+  startTime = GetTickCount64 ();
+  state = GamePlaying;
+  SetTimer (hwnd, TIMER_CLOCK, 1000, NULL);
 }
 
 static void ResizeWindow (HWND hwnd) {
@@ -88,36 +104,41 @@ static void ChangeLevel (HWND hwnd, int next) {
   }
 }
 
+static void FreeResources (void) {
+  FieldDestroy (&field);
+  if (bm != NULL) DeleteObject (bm);
+  if (numbers != NULL) DeleteObject (numbers);
+  bm = NULL;
+  numbers = NULL;
+}
+
 static BOOL OnCreate (HWND hwnd, LPCREATESTRUCT create) {
   BITMAP info;
   bm = LoadBitmap (create->hInstance, MAKEINTRESOURCE (BMP_FIELDS));
   if (bm == NULL) return FALSE;
   if (GetObject (bm, sizeof (info), &info) == 0) {
-    DeleteObject (bm); return FALSE;
+    FreeResources (); return FALSE;
   }
   bmWidth = info.bmWidth;
   bmHeight = info.bmHeight / 16;
   numbers = LoadBitmap (create->hInstance, MAKEINTRESOURCE (BMP_NUMBERS));
-  if (numbers == NULL) { DeleteObject (bm); return FALSE; }
+  if (numbers == NULL) { FreeResources (); return FALSE; }
   if (GetObject (numbers, sizeof (info), &info) == 0) {
-    DeleteObject (numbers); DeleteObject (bm); return FALSE;
+    FreeResources (); return FALSE;
   }
   numwidth = info.bmWidth;
   numheight = info.bmHeight / 12;
   fieldtop = (numheight + 6) * TILE_SCALE;
   if (!NewGame (hwnd)) {
-    DeleteObject (numbers);
-    FieldDestroy (&field);
-    DeleteObject (bm);
+    FreeResources ();
     return FALSE;
   }
   return TRUE;
 }
 
 static void OnDestroy (HWND hwnd) {
-  FieldDestroy (&field);
-  DeleteObject (bm);
-  DeleteObject (numbers);
+  FreeResources ();
+  EndGame (hwnd);
   PostQuitMessage (0);
 }
 
@@ -137,6 +158,30 @@ static void PaintCounter (HDC hdc, HDC mem) {
         mem, 0, digits[i] * numheight, numwidth, numheight, SRCCOPY);
 }
 
+static void PaintTime (HDC hdc, HDC mem) {
+  ULONGLONG elapsed = 0;
+  int sec, min, digits[5], i, left;
+  if (state == GamePlaying) elapsed = GetTickCount64 () - startTime;
+  else if (state == GameWon || state == GameLost)
+    elapsed = endTime - startTime;
+  if (elapsed > (99UL * 60 + 59) * 1000)
+    elapsed = (99UL * 60 + 59) * 1000;
+  sec = (int) (elapsed / 1000);
+  min = sec / 60;
+  sec %= 60;
+  digits[0] = 11 - min / 10;
+  digits[1] = 11 - min % 10;
+  digits[2] = 0;
+  digits[3] = 11 - sec / 10;
+  digits[4] = 11 - sec % 10;
+  left = field.Width * bmWidth - 3 - 5 * numwidth;
+  SelectObject (mem, numbers);
+  for (i = 0; i < 5; i++)
+    StretchBlt (hdc, (left + i * numwidth) * TILE_SCALE, 3 * TILE_SCALE,
+      numwidth * TILE_SCALE, numheight * TILE_SCALE,
+      mem, 0, digits[i] * numheight, numwidth, numheight, SRCCOPY);
+}
+
 static void PaintContent (HWND hwnd, const PAINTSTRUCT *ps) {
   int x, y; PCELL cell;
   HDC mem; HBITMAP old; int tile; RECT header;
@@ -147,6 +192,7 @@ static void PaintContent (HWND hwnd, const PAINTSTRUCT *ps) {
   SetRect (&header, 0, 0, field.Width * bmWidth * TILE_SCALE, fieldtop);
   FillRect (ps->hdc, &header, GetSysColorBrush (COLOR_BTNFACE));
   PaintCounter (ps->hdc, mem);
+  PaintTime (ps->hdc, mem);
   SelectObject (mem, bm);
   for (x = 0; x < field.Width; x++)
     for (y = 0; y < field.Height; y++) {
@@ -182,6 +228,7 @@ static void FinishMove (HWND hwnd) {
     FieldUncoverAll (&field);
   }
   InvalidateRect (hwnd, NULL, FALSE);
+  if (state == GameWon || state == GameLost) EndGame (hwnd);
   if (state == GameWon) {
     UpdateWindow (hwnd);
     MessageBox (hwnd, L"Gewonnen!", L"Minesweeper",
@@ -190,10 +237,12 @@ static void FinishMove (HWND hwnd) {
 }
 
 static void OnLButtonUp (HWND hwnd, int x, int y, UINT flags) {
-  if (x < 0 || y < fieldtop || state != GamePlaying) return;
+  if (x < 0 || y < fieldtop || state == GameWon || state == GameLost) return;
   y -= fieldtop;
   x /= bmWidth * TILE_SCALE;
   y /= bmHeight * TILE_SCALE;
+  if (FieldGetXY (&field, x, y) == NULL) return;
+  StartGame (hwnd);
   if (FieldUncover (&field, x, y)) {
     exploded = FieldGetXY (&field, x, y);
     state = GameLost;
@@ -203,11 +252,12 @@ static void OnLButtonUp (HWND hwnd, int x, int y, UINT flags) {
 }
 
 static void OnRButtonUp (HWND hwnd, int x, int y, UINT flags) {
-  if (x < 0 || y < fieldtop || state != GamePlaying) return;
+  if (x < 0 || y < fieldtop || state == GameWon || state == GameLost) return;
   y -= fieldtop;
   x /= bmWidth * TILE_SCALE;
   y /= bmHeight * TILE_SCALE;
   if (!FieldToggleMark (&field, x, y)) return;
+  StartGame (hwnd);
   FinishMove (hwnd);
 }
 
@@ -227,6 +277,11 @@ static void OnCommand (HWND hwnd, int id, HWND control, UINT notify) {
   }
 }
 
+static void OnTimer (HWND hwnd, UINT_PTR id) {
+  if (id != TIMER_CLOCK || state != GamePlaying) return;
+  InvalidateRect (hwnd, NULL, FALSE);
+}
+
 static LRESULT CALLBACK WndProc (
     HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
   switch (message) {
@@ -236,6 +291,7 @@ static LRESULT CALLBACK WndProc (
     HANDLE_MSG (hwnd, WM_LBUTTONUP, OnLButtonUp);
     HANDLE_MSG (hwnd, WM_RBUTTONUP, OnRButtonUp);
     HANDLE_MSG (hwnd, WM_COMMAND, OnCommand);
+    HANDLE_MSG (hwnd, WM_TIMER, OnTimer);
   }
   return DefWindowProc (hwnd, message, wParam, lParam);
 }
