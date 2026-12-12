@@ -51,6 +51,10 @@ static const LEVEL levels[] = {
 
 static int level;
 
+static void ResizeWindow (HWND hwnd);
+
+/* Game control */
+
 static void StartGame (HWND hwnd) {
   if (state != GameReady) return;
   startTime = GetTickCount64 ();
@@ -61,6 +65,26 @@ static void StartGame (HWND hwnd) {
 static void EndGame (HWND hwnd) {
   KillTimer (hwnd, TIMER_CLOCK);
   endTime = GetTickCount64 ();
+}
+
+static BOOL NewGame (HWND hwnd) {
+  FIELD replacement;
+  if (field.Cells == NULL ||
+      field.Width != levels[level].Width ||
+      field.Height != levels[level].Height) {
+    if (!FieldCreate (&replacement,
+        levels[level].Width, levels[level].Height)) return FALSE;
+    FieldDestroy (&field);
+    field = replacement;
+  } else FieldReset (&field);
+
+  if (!FieldPlaceBombs (&field, levels[level].Bombs)) return FALSE;
+  FieldCountAdjacentBombs (&field);
+  exploded = NULL;
+  state = GameReady;
+  EndGame (hwnd);
+  InvalidateRect (hwnd, NULL, FALSE);
+  return TRUE;
 }
 
 static LONG ReadTime (HKEY key, int place, DWORD *elapsed) {
@@ -125,36 +149,6 @@ static void FinishMove (HWND hwnd) {
   }
 }
 
-static BOOL NewGame (HWND hwnd) {
-  FIELD replacement;
-  if (field.Cells == NULL ||
-      field.Width != levels[level].Width ||
-      field.Height != levels[level].Height) {
-    if (!FieldCreate (&replacement,
-        levels[level].Width, levels[level].Height)) return FALSE;
-    FieldDestroy (&field);
-    field = replacement;
-  } else FieldReset (&field);
-
-  if (!FieldPlaceBombs (&field, levels[level].Bombs)) return FALSE;
-  FieldCountAdjacentBombs (&field);
-  exploded = NULL;
-  state = GameReady;
-  EndGame (hwnd);
-  InvalidateRect (hwnd, NULL, FALSE);
-  return TRUE;
-}
-
-static void ResizeWindow (HWND hwnd) {
-  RECT rc;
-  SetRect (&rc, 0, 0, 
-    field.Width * bmWidth * TILE_SCALE,
-    fieldtop + field.Height * bmHeight * TILE_SCALE);
-  if (AdjustWindowRectEx (&rc, WINDOW_STYLE, TRUE, 0))
-    SetWindowPos (hwnd, NULL, 0, 0, rc.right - rc.left, rc.bottom - rc.top,
-      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-}
-
 static void ChangeLevel (HWND hwnd, int next) {
   int oldlevel = level;
   level = next;
@@ -165,6 +159,18 @@ static void ChangeLevel (HWND hwnd, int next) {
         IDM_GAME_BEGINNER + level, MF_BYCOMMAND);
     ResizeWindow (hwnd);
   }
+}
+
+/* Window and input handling */
+
+static void ResizeWindow (HWND hwnd) {
+  RECT rc;
+  SetRect (&rc, 0, 0,
+    field.Width * bmWidth * TILE_SCALE,
+    fieldtop + field.Height * bmHeight * TILE_SCALE);
+  if (AdjustWindowRectEx (&rc, WINDOW_STYLE, TRUE, 0))
+    SetWindowPos (hwnd, NULL, 0, 0, rc.right - rc.left, rc.bottom - rc.top,
+      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 static void FreeResources (void) {
