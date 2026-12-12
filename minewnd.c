@@ -19,6 +19,7 @@
 #define TILE_EMPTY    15
 
 #define TILE_SCALE 2
+#define WINDOW_STYLE (WS_OVERLAPPEDWINDOW & ~(WS_THICKFRAME | WS_MAXIMIZEBOX))
 #define TIMER_CLOCK 1
 
 typedef enum _GAME_STATE {
@@ -50,9 +51,78 @@ static const LEVEL levels[] = {
 
 static int level;
 
+static void StartGame (HWND hwnd) {
+  if (state != GameReady) return;
+  startTime = GetTickCount64 ();
+  state = GamePlaying;
+  SetTimer (hwnd, TIMER_CLOCK, 1000, NULL);
+}
+
 static void EndGame (HWND hwnd) {
   KillTimer (hwnd, TIMER_CLOCK);
   endTime = GetTickCount64 ();
+}
+
+static LONG ReadTime (HKEY key, int place, DWORD *elapsed) {
+  WCHAR name[] = L"Time1";
+  DWORD size = sizeof (*elapsed);
+  name[4] = (WCHAR) (L'0' + place);
+  return RegGetValue (key, NULL, name, RRF_RT_REG_DWORD, NULL,
+    elapsed, &size);
+}
+
+static LONG WriteTime (HKEY key, int place, DWORD elapsed) {
+  WCHAR name[] = L"Time1";
+  name[4] = (WCHAR) (L'0' + place);
+  return RegSetValueEx (key, name, 0, REG_DWORD,
+    (const BYTE *) &elapsed, sizeof (elapsed));
+}
+
+static void SetBestTime (DWORD elapsed) {
+  WCHAR path[64]; HKEY key;
+  LONG result; DWORD stored;
+  int place, slot = 4;
+  wsprintf (path, L"Software\\MySweeper\\BestTimes\\%d", level);
+  result = RegCreateKeyEx (HKEY_CURRENT_USER, path, 0, NULL,
+    REG_OPTION_NON_VOLATILE, KEY_QUERY_VALUE | KEY_SET_VALUE,
+    NULL, &key, NULL);
+  if (result != ERROR_SUCCESS) return;
+  for (place = 1; place <=3; place++) {
+    result = ReadTime (key, place, &stored);
+    if (result == ERROR_FILE_NOT_FOUND) {
+      slot = place;
+      break;
+    } else if (result != ERROR_SUCCESS) {
+      break;
+    } else if (elapsed < stored) {
+      slot = place;
+      break;
+    }
+  }
+  for (place = 3; place > slot; place--) {
+    result = ReadTime (key, place - 1, &stored);
+    if (result == ERROR_FILE_NOT_FOUND) continue;
+    if (result != ERROR_SUCCESS) break;
+    result = WriteTime (key, place, stored);
+    if (result != ERROR_SUCCESS) break;
+  }
+  if (place == slot) WriteTime (key, slot, elapsed);
+  RegCloseKey (key);
+}
+
+static void FinishMove (HWND hwnd) {
+  if (state == GamePlaying && FieldIsWon (&field)) {
+    state = GameWon;
+    FieldUncoverAll (&field);
+  }
+  InvalidateRect (hwnd, NULL, FALSE);
+  if (state == GameWon || state == GameLost) EndGame (hwnd);
+  if (state == GameWon) {
+    UpdateWindow (hwnd);
+    SetBestTime (endTime - startTime);
+    MessageBox (hwnd, L"Gewonnen!", L"Minesweeper",
+                MB_OK | MB_ICONINFORMATION);
+  }
 }
 
 static BOOL NewGame (HWND hwnd) {
@@ -75,19 +145,12 @@ static BOOL NewGame (HWND hwnd) {
   return TRUE;
 }
 
-static void StartGame (HWND hwnd) {
-  if (state != GameReady) return;
-  startTime = GetTickCount64 ();
-  state = GamePlaying;
-  SetTimer (hwnd, TIMER_CLOCK, 1000, NULL);
-}
-
 static void ResizeWindow (HWND hwnd) {
   RECT rc;
   SetRect (&rc, 0, 0, 
     field.Width * bmWidth * TILE_SCALE,
     fieldtop + field.Height * bmHeight * TILE_SCALE);
-  if (AdjustWindowRectEx (&rc, WS_OVERLAPPEDWINDOW, TRUE, 0))
+  if (AdjustWindowRectEx (&rc, WINDOW_STYLE, TRUE, 0))
     SetWindowPos (hwnd, NULL, 0, 0, rc.right - rc.left, rc.bottom - rc.top,
       SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
@@ -222,20 +285,6 @@ static void OnPaint (HWND hwnd) {
   EndPaint (hwnd, &ps);
 }
 
-static void FinishMove (HWND hwnd) {
-  if (state == GamePlaying && FieldIsWon (&field)) {
-    state = GameWon;
-    FieldUncoverAll (&field);
-  }
-  InvalidateRect (hwnd, NULL, FALSE);
-  if (state == GameWon || state == GameLost) EndGame (hwnd);
-  if (state == GameWon) {
-    UpdateWindow (hwnd);
-    MessageBox (hwnd, L"Gewonnen!", L"Minesweeper",
-                MB_OK | MB_ICONINFORMATION);
-  }
-}
-
 static void OnLButtonUp (HWND hwnd, int x, int y, UINT flags) {
   if (x < 0 || y < fieldtop || state == GameWon || state == GameLost) return;
   y -= fieldtop;
@@ -317,7 +366,7 @@ int WINAPI wWinMain (
   srand ((unsigned) time(NULL));
 
   hwnd = CreateWindowEx (
-      0, classname, L"Minesweeper", WS_OVERLAPPEDWINDOW,
+      0, classname, L"Minesweeper", WINDOW_STYLE,
       CW_USEDEFAULT, CW_USEDEFAULT, 640, 480,
       NULL, NULL, instance, NULL);
   if (hwnd == NULL) return 1;
