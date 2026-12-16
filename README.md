@@ -13,4 +13,4 @@ I like how directly the native Windows API lets a program work with the operatin
 
 ## Screenshot
 
-![MySweeper game window on Windows](minewnd.png)
+<img src="minewnd.png" alt="MySweeper game window on Windows" width="360">
