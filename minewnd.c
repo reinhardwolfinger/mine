@@ -1,3 +1,16 @@
+/*            |\
+ *            | \
+ *            |__\
+ *            |
+ *    +-----+-----+-----+
+ *    |  1  |  F  |  #  |
+ *    +-----+-----+-----+    M I N E S W E E P E R
+ *    |  1  |  2  |  #  |
+ *    +-----+-----+-----+    minewnd.c
+ *    |     |  1  |  #  |    Win32 window and input handling
+ *    +-----+-----+-----+    Copyright (c) 2026 Reinhard Wolfinger
+ */
+
 #ifndef UNICODE
 #define UNICODE
 #endif
